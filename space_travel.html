@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Space Travel (1969) — PDP-7 Simulation</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #050805;
+      color: #66ff88;
+      font-family: "Courier New", Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+    #cabinet {
+      position: relative;
+      width: min(92vw, 760px);
+      aspect-ratio: 1 / 1;
+      border: 2px solid #2b6e3c;
+      background: radial-gradient(circle at center, #081209 0%, #020402 100%);
+      box-shadow: 0 0 30px rgba(50, 255, 110, 0.12), inset 0 0 40px rgba(0, 0, 0, 0.9);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #controls-bar {
+      width: min(92vw, 760px);
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      color: #49b865;
+    }
+    .key-group span {
+      border: 1px solid #2b6e3c;
+      padding: 1px 5px;
+      color: #88ffaa;
+      background: #0a180d;
+    }
+    button {
+      background: #0a180d;
+      color: #88ffaa;
+      border: 1px solid #2b6e3c;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 3px 8px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #14331b;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="cabinet">
+    <canvas id="crt" width="800" height="800"></canvas>
+  </div>
+
+  <div id="controls-bar">
+    <div class="key-group"><span>W</span>/<span>4</span> Thrust Fwd &nbsp; <span>S</span>/<span>3</span> Thrust Back</div>
+    <div class="key-group"><span>A</span>/<span>D</span> or <span>←</span>/<span>→</span> Rotate</div>
+    <div class="key-group"><span>+</span>/<span>-</span> or <span>↑</span>/<span>↓</span> Scale</div>
+    <div class="key-group"><span>2</span>/<span>R</span> Reset &nbsp; <button id="btn-orbits">Toggle Orbit Rings</button></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("crt");
+    const ctx = canvas.getContext("2d");
+
+    // Solar System Bodies (Scaled astronomical distances in km, radii in km, relative GM)
+    // Parent index: null for Sun, 0 for planets, or index of parent planet for moons
+    const BODIES_DATA = [
+      { name: "SUN",      parent: null, dist: 0,           radius: 696340, gm: 1.327e11, period: 1 },
+      { name: "MERCURY",  parent: 0,    dist: 57900000,    radius: 2439,   gm: 2.203e4,  period: 88 },
+      { name: "VENUS",    parent: 0,    dist: 108200000,   radius: 6051,   gm: 3.249e5,  period: 224.7 },
+      { name: "EARTH",    parent: 0,    dist: 149600000,   radius: 6371,   gm: 3.986e5,  period: 365.25 },
+      { name: "MOON",     parent: 3,    dist: 384400,      radius: 1737,   gm: 4.904e3,  period: 27.3 },
+      { name: "MARS",     parent: 0,    dist: 227900000,   radius: 3389,   gm: 4.282e4,  period: 687 },
+      { name: "PHOBOS",   parent: 5,    dist: 9376,        radius: 11.2,   gm: 7.1e-4,   period: 0.319 },
+      { name: "DEIMOS",   parent: 5,    dist: 23463,       radius: 6.2,    gm: 9.8e-5,   period: 1.263 },
+      { name: "JUPITER",  parent: 0,    dist: 778500000,   radius: 69911,  gm: 1.267e8,  period: 4331 },
+      { name: "IO",       parent: 8,    dist: 421700,      radius: 1821,   gm: 5.959e3,  period: 1.769 },
+      { name: "EUROPA",   parent: 8,    dist: 671034,      radius: 1560,   gm: 3.202e3,  period: 3.551 },
+      { name: "GANYMEDE", parent: 8,    dist: 1070412,     radius: 2634,   gm: 9.887e3,  period: 7.155 },
+      { name: "CALLISTO", parent: 8,    dist: 1882709,     radius: 2410,   gm: 7.179e3,  period: 16.689 },
+      { name: "SATURN",   parent: 0,    dist: 1434000000,  radius: 58232,  gm: 3.793e7,  period: 10747 },
+      { name: "TITAN",    parent: 13,   dist: 1221870,     radius: 2574,   gm: 8.978e3,  period: 15.945 },
+      { name: "URANUS",   parent: 0,    dist: 2871000000,  radius: 25362,  gm: 5.793e6,  period: 30589 },
+      { name: "NEPTUNE",  parent: 0,    dist: 4495000000,  radius: 24622,  gm: 6.836e6,  period: 59800 },
+      { name: "PLUTO",    parent: 0,    dist: 5906000000,  radius: 1188,   gm: 8.71e2,   period: 90560 }
+    ];
+
+    let bodies = [];
+    let simTime = 0; // In Earth days
+    let showOrbitRings = true;
+
+    // Ship State
+    let ship = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      angle: 0, // Orientation in world space (radians; 0 = pointing +Y / North)
+      scaleExp: 11, // km per pixel = 2^scaleExp
+      status: "FLYING", // "FLYING", "L" (Landed), "CL" (Crash Landed)
+      landedBody: null,
+      landedAngleOffset: 0,
+      attractor: null,
+      relVx: 0,
+      relVy: 0,
+      thrustDir: 0 // 1 = forward, -1 = backward, 0 = none
+    };
+
+    const keys = {};
+
+    function initGame() {
+      simTime = 0;
+      bodies = BODIES_DATA.map((b, idx) => ({
+        ...b,
+        index: idx,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        phase: idx * 1.15 // Spread bodies around orbits initially
+      }));
+
+      updateBodies(0);
+
+      // Start in a comfortable high orbit above Earth
+      const earth = bodies[3];
+      const startAlt = earth.radius + 12000;
+      const orbitalSpeed = Math.sqrt(earth.gm / startAlt); // km/s
+
+      ship.x = earth.x;
+      ship.y = earth.y + startAlt;
+      ship.vx = earth.vx - orbitalSpeed;
+      ship.vy = earth.vy;
+      ship.angle = Math.PI / 2; // Pointing West (prograde)
+      ship.scaleExp = 5.5; // Zoomed near Earth
+      ship.status = "FLYING";
+      ship.landedBody = null;
+      ship.attractor = earth;
+    }
+
+    function updateBodies(dtDays) {
+      simTime += dtDays;
+      const SECONDS_PER_DAY = 86400;
+
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        if (b.parent === null) {
+          b.x = 0;
+          b.y = 0;
+          b.vx = 0;
+          b.vy = 0;
+        } else {
+          const p = bodies[b.parent];
+          const omega = (2 * Math.PI) / b.period; // rad per day
+          const theta = b.phase + omega * simTime;
+          const speedKmS = (2 * Math.PI * b.dist) / (b.period * SECONDS_PER_DAY);
+
+          b.x = p.x + Math.cos(theta) * b.dist;
+          b.y = p.y + Math.sin(theta) * b.dist;
+          b.vx = p.vx - Math.sin(theta) * speedKmS;
+          b.vy = p.vy + Math.cos(theta) * speedKmS;
+        }
+      }
+    }
+
+    function findStrongestAttractor() {
+      let maxPull = -1;
+      let strongest = bodies[0];
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        const dx = b.x - ship.x;
+        const dy = b.y - ship.y;
+        const r2 = dx * dx + dy * dy;
+        const pull = b.gm / Math.max(r2, 1);
+        if (pull > maxPull) {
+          maxPull = pull;
+          strongest = b;
+        }
+      }
+      return strongest;
+    }
+
+    function updatePhysics(dtReal) {
+      // Handle Zoom / Scale controls (smooth continuous scaling)
+      if (keys["Equal"] || keys["NumpadAdd"] || keys["ArrowUp"] || keys["Digit7"]) {
+        ship.scaleExp = Math.min(25, ship.scaleExp + 3.5 * dtReal);
+      }
+      if (keys["Minus"] || keys["NumpadSubtract"] || keys["ArrowDown"] || keys["Digit8"]) {
+        ship.scaleExp = Math.max(-2, ship.scaleExp - 3.5 * dtReal);
+      }
+
+      // Handle Rotation (Yaw)
+      const turnRate = 2.4; // rad/s
+      if (keys["KeyA"] || keys["ArrowLeft"] || keys["Digit6"]) {
+        ship.angle += turnRate * dtReal;
+      }
+      if (keys["KeyD"] || keys["ArrowRight"] || keys["Digit5"]) {
+        ship.angle -= turnRate * dtReal;
+      }
+
+      // Thrust inputs
+      ship.thrustDir = 0;
+      if (keys["KeyW"] || keys["Digit4"]) ship.thrustDir = 1;
+      if (keys["KeyS"] || keys["Digit3"]) ship.thrustDir = -1;
+
+      const kmPerPixel = Math.pow(2, ship.scaleExp);
+
+      // Time step scales slightly when zoomed way out so outer planets visibly move,
+      // while staying faithful to real-time Newtonian flight near planets
+      const timeWarp = Math.max(1, kmPerPixel / 5000);
+      const dtSimSec = dtReal * timeWarp;
+      updateBodies(dtSimSec / 86400);
+
+      // If landed or crash landed, stay pinned to surface unless taking off
+      if (ship.status === "L" || ship.status === "CL") {
+        const b = ship.landedBody;
+        if (ship.status === "L" && ship.thrustDir === 1) {
+          // Liftoff!
+          ship.status = "FLYING";
+          const nx = Math.cos(ship.landedAngleOffset);
+          const ny = Math.sin(ship.landedAngleOffset);
+          ship.x = b.x + nx * (b.radius + 0.5);
+          ship.y = b.y + ny * (b.radius + 0.5);
+          ship.vx = b.vx + nx * 0.2;
+          ship.vy = b.vy + ny * 0.2;
+        } else {
+          ship.x = b.x + Math.cos(ship.landedAngleOffset) * b.radius;
+          ship.y = b.y + Math.sin(ship.landedAngleOffset) * b.radius;
+          ship.vx = b.vx;
+          ship.vy = b.vy;
+          ship.attractor = b;
+          ship.relVx = 0;
+          ship.relVy = 0;
+          return;
+        }
+      }
+
+      // 1. Determine single strongest gravitational attractor (Ken Thompson's PDP-7 rule)
+      const attr = findStrongestAttractor();
+      ship.attractor = attr;
+
+      // 2. Gravitational acceleration from ONLY the strongest attractor
+      const dx = attr.x - ship.x;
+      const dy = attr.y - ship.y;
+      const dist = Math.hypot(dx, dy);
+      let ax = 0;
+      let ay = 0;
+
+      if (dist > 0.001) {
+        const gAcc = attr.gm / (dist * dist); // km/s^2
+        ax += (dx / dist) * gAcc;
+        ay += (dy / dist) * gAcc;
+      }
+
+      // 3. Ship Thrust: Fixed in pixels/sec/sec on screen, so real acceleration scales with zoom!
+      const PIXEL_ACCEL = 85; // pixels/sec^2
+      if (ship.thrustDir !== 0) {
+        // Real acceleration scaled so visual screen acceleration feels consistent at every zoom level
+        const thrustAcc = (ship.thrustDir * PIXEL_ACCEL * kmPerPixel) / (timeWarp * timeWarp);
+        ax += Math.cos(ship.angle) * thrustAcc;
+        ay += Math.sin(ship.angle) * thrustAcc;
+      }
+
+      // Integrate velocity & position
+      ship.vx += ax * dtSimSec;
+      ship.vy += ay * dtSimSec;
+      ship.x += ship.vx * dtSimSec;
+      ship.y += ship.vy * dtSimSec;
+
+      // Compute velocity relative to strongest attractor
+      ship.relVx = ship.vx - attr.vx;
+      ship.relVy = ship.vy - attr.vy;
+
+      // 4. Landing / Collision check against the strongest attractor
+      const newDist = Math.hypot(ship.x - attr.x, ship.y - attr.y);
+      if (newDist <= attr.radius) {
+        const impactSpeed = Math.hypot(ship.relVx, ship.relVy);
+        // Safe landing threshold scales slightly with display scale for playability
+        const safeSpeed = Math.max(0.8, kmPerPixel * 0.18);
+
+        ship.landedBody = attr;
+        ship.landedAngleOffset = Math.atan2(ship.y - attr.y, ship.x - attr.x);
+        ship.x = attr.x + Math.cos(ship.landedAngleOffset) * attr.radius;
+        ship.y = attr.y + Math.sin(ship.landedAngleOffset) * attr.radius;
+        ship.vx = attr.vx;
+        ship.vy = attr.vy;
+
+        if (impactSpeed <= safeSpeed && attr.name !== "SUN") {
+          ship.status = "L"; // Landed
+        } else {
+          ship.status = "CL"; // Crash Landed
+        }
+      }
+    }
+
+    // Transform world coordinates into ship-centered, ship-up screen coordinates
+    function worldToScreen(wx, wy, kmPerPixel) {
+      const dx = wx - ship.x;
+      const dy = wy - ship.y;
+
+      // Rotate world by -(ship.angle - PI/2) so ship's heading always points straight UP (-Y on canvas)
+      const rot = -(ship.angle - Math.PI / 2);
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+
+      const rx = dx * cosR - dy * sinR;
+      const ry = dx * sinR + dy * cosR;
+
+      return {
+        x: canvas.width / 2 + rx / kmPerPixel,
+        y: canvas.height / 2 - ry / kmPerPixel
+      };
+    }
+
+    function drawShip() {
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+
+      ctx.strokeStyle = "#88ffaa";
+      ctx.lineWidth = 1.6;
+
+      // Classic PDP-7 sharp wedge/dart ship pointing straight up
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 14);
+      ctx.lineTo(cx - 7, cy + 10);
+      ctx.lineTo(cx, cy + 5);
+      ctx.lineTo(cx + 7, cy + 10);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Exhaust plume when thrusting
+      if (ship.thrustDir === 1) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 3, cy + 8);
+        ctx.lineTo(cx, cy + 18 + Math.random() * 6);
+        ctx.lineTo(cx + 3, cy + 8);
+        ctx.stroke();
+      } else if (ship.thrustDir === -1) {
+        // Retro-thruster plumes from nose
+        ctx.beginPath();
+        ctx.moveTo(cx - 3, cy - 10);
+        ctx.lineTo(cx - 6, cy - 18 - Math.random() * 4);
+        ctx.moveTo(cx + 3, cy - 10);
+        ctx.lineTo(cx + 6, cy - 18 - Math.random() * 4);
+        ctx.stroke();
+      }
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const kmPerPixel = Math.pow(2, ship.scaleExp);
+
+      // Draw Orbit Rings (optional faint vector circles)
+      if (showOrbitRings) {
+        ctx.strokeStyle = "rgba(60, 180, 90, 0.16)";
+        ctx.lineWidth = 1;
+        for (let i = 1; i < bodies.length; i++) {
+          const b = bodies[i];
+          const p = bodies[b.parent];
+          const screenR = b.dist / kmPerPixel;
+          if (screenR > 4 && screenR < 6000) {
+            const pScreen = worldToScreen(p.x, p.y, kmPerPixel);
+            ctx.beginPath();
+            ctx.arc(pScreen.x, pScreen.y, screenR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Draw Celestial Bodies
+      for (let i = 0; i < bodies.length; i++) {
+        const b = bodies[i];
+        const pos = worldToScreen(b.x, b.y, kmPerPixel);
+        const rPx = b.radius / kmPerPixel;
+
+        // Skip drawing tiny moons when zoomed way out to keep display clean
+        if (b.parent !== null && b.parent !== 0 && b.dist / kmPerPixel < 3 && rPx < 0.5) {
+          continue;
+        }
+
+        const isAttractor = ship.attractor && ship.attractor.index === b.index;
+        ctx.strokeStyle = isAttractor ? "#99ffbb" : "#44cc66";
+        ctx.fillStyle = isAttractor ? "#99ffbb" : "#44cc66";
+        ctx.lineWidth = isAttractor ? 1.8 : 1.2;
+
+        if (pos.x + rPx >= -100 && pos.x - rPx <= canvas.width + 100 &&
+            pos.y + rPx >= -100 && pos.y - rPx <= canvas.height + 100) {
+
+          if (rPx < 2) {
+            // Draw crisp point/crosshair for distant bodies
+            ctx.fillRect(pos.x - 1.5, pos.y - 1.5, 3, 3);
+          } else {
+            // Draw planetary circle
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, rPx, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Subtle surface horizon ticks when zoomed very close
+            if (rPx > 80) {
+              for (let a = 0; a < Math.PI * 2; a += Math.PI / 12) {
+                const rotA = a - (ship.angle - Math.PI / 2);
+                const x1 = pos.x + Math.cos(rotA) * rPx;
+                const y1 = pos.y - Math.sin(rotA) * rPx;
+                const x2 = pos.x + Math.cos(rotA) * (rPx - 6);
+                const y2 = pos.y - Math.sin(rotA) * (rPx - 6);
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+              }
+            }
+          }
+
+          // Label body
+          ctx.font = "12px 'Courier New', monospace";
+          const labelOffset = Math.max(6, rPx + 6);
+          ctx.fillText(b.name, pos.x + labelOffset * 0.7, pos.y - labelOffset * 0.7);
+        }
+      }
+
+      // Draw Player Ship at Center
+      drawShip();
+
+      // Draw Authentic PDP-7 Bottom Telemetry Bar & Horizontal Velocity Gauge
+      drawHUD(kmPerPixel);
+    }
+
+    function drawHUD(kmPerPixel) {
+      const w = canvas.width;
+      const h = canvas.height;
+      const attr = ship.attractor || bodies[0];
+
+      // Horizontal velocity relative to current strongest attractor, rotated into ship frame
+      const rot = -(ship.angle - Math.PI / 2);
+      const localVx = ship.relVx * Math.cos(rot) - ship.relVy * Math.sin(rot);
+      const localVy = ship.relVx * Math.sin(rot) + ship.relVy * Math.cos(rot);
+
+      // Velocity gauge line near bottom (classic PDP-7 moving dot indicator)
+      const gaugeY = h - 46;
+      const gaugeHalfW = 160;
+      ctx.strokeStyle = "#3aa856";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - gaugeHalfW, gaugeY);
+      ctx.lineTo(w / 2 + gaugeHalfW, gaugeY);
+      // Center tick
+      ctx.moveTo(w / 2, gaugeY - 5);
+      ctx.lineTo(w / 2, gaugeY + 5);
+      ctx.stroke();
+
+      // Normalize lateral velocity against scale for visual dot deflection
+      const normVx = Math.max(-1, Math.min(1, localVx / Math.max(1, kmPerPixel * 0.5)));
+      const dotX = w / 2 + normVx * gaugeHalfW;
+      ctx.fillStyle = "#99ffbb";
+      ctx.beginPath();
+      ctx.arc(dotX, gaugeY, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bottom status readout
+      const distToSurface = Math.max(0, Math.hypot(ship.x - attr.x, ship.y - attr.y) - attr.radius);
+      const speed = Math.hypot(ship.relVx, ship.relVy);
+
+      ctx.font = "14px 'Courier New', monospace";
+      ctx.fillStyle = "#77ff99";
+
+      const statusText = ship.status === "FLYING" ? "" : ` [${ship.status}]`;
+      const leftInfo = `ATTR: ${attr.name}${statusText}`;
+      const midInfo = `ALT: ${distToSurface.toFixed(0)} KM  VEL: ${speed.toFixed(2)} KM/S`;
+      const rightInfo = `SCALE: 2^${ship.scaleExp.toFixed(1)}`;
+
+      ctx.fillText(leftInfo, 20, h - 18);
+      ctx.fillText(midInfo, 255, h - 18);
+      ctx.fillText(rightInfo, w - 155, h - 18);
+
+      // Subtle CRT scanline overlay
+      ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
+      for (let y = 0; y < h; y += 4) {
+        ctx.fillRect(0, y, w, 1);
+      }
+    }
+
+    // Input listeners
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === "Digit2" || e.code === "KeyR") {
+        initGame();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys[e.code] = false;
+    });
+
+    document.getElementById("btn-orbits").addEventListener("click", () => {
+      showOrbitRings = !showOrbitRings;
+    });
+
+    // Main loop
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      updatePhysics(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    initGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
