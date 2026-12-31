@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VELVET EMPRESSES OF DEIMOS (A 1936 Pulp Text Adventure)</title>
+<style>
+  :root {
+    --bg-color: #0d0d12;
+    --text-color: #33ff66;
+    --dim-color: #1f993d;
+    --accent-color: #ff66cc;
+    --status-bg: #33ff66;
+    --status-text: #0d0d12;
+    --font-stack: 'Courier New', Courier, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: var(--font-stack);
+    font-size: 16px;
+    line-height: 1.5;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Infocom-style Top Status Bar */
+  #status-bar {
+    background-color: var(--status-bg);
+    color: var(--status-text);
+    padding: 6px 16px;
+    font-weight: bold;
+    display: flex;
+    justify-content: space-between;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    flex-shrink: 0;
+  }
+
+  /* Main Terminal Output */
+  #terminal {
+    flex-grow: 1;
+    padding: 20px;
+    overflow-y: auto;
+    max-width: 850px;
+    width: 100%;
+    margin: 0 auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--dim-color) var(--bg-color);
+  }
+
+  .output-block {
+    margin-bottom: 14px;
+    white-space: pre-wrap;
+  }
+
+  .room-title {
+    font-weight: bold;
+    text-decoration: underline;
+    color: #ffffff;
+    margin-top: 10px;
+  }
+
+  .cmd-echo {
+    color: #aaaaaa;
+  }
+
+  .system-msg {
+    color: var(--accent-color);
+    font-style: italic;
+  }
+
+  /* Command Input Line */
+  #input-area {
+    display: flex;
+    align-items: center;
+    padding: 12px 20px;
+    max-width: 850px;
+    width: 100%;
+    margin: 0 auto;
+    border-top: 1px solid var(--dim-color);
+    flex-shrink: 0;
+  }
+
+  #prompt {
+    margin-right: 8px;
+    font-weight: bold;
+  }
+
+  #cmd-input {
+    background: transparent;
+    border: none;
+    color: #ffffff;
+    font-family: var(--font-stack);
+    font-size: 16px;
+    flex-grow: 1;
+    outline: none;
+  }
+
+  /* Quick Action Bar for convenience */
+  #quick-bar {
+    max-width: 850px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 4px 20px 10px 20px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+
+  .q-btn {
+    background: #1a1a24;
+    color: var(--text-color);
+    border: 1px solid var(--dim-color);
+    padding: 2px 8px;
+    cursor: pointer;
+    font-family: var(--font-stack);
+  }
+
+  .q-btn:hover {
+    background: var(--text-color);
+    color: var(--bg-color);
+  }
+</style>
+</head>
+<body>
+
+<div id="status-bar">
+  <span id="sb-location">Joe's Taproom</span>
+  <span id="sb-stats">Score: 0 | Moves: 0 | Mode: SUGGESTIVE</span>
+</div>
+
+<div id="terminal"></div>
+
+<div id="input-area">
+  <span id="prompt">&gt;</span>
+  <input type="text" id="cmd-input" autofocus autocomplete="off" spellcheck="false" placeholder="Enter command (e.g., LOOK, NORTH, TAKE FLASHLIGHT, NAUGHTY)...">
+</div>
+
+<div id="quick-bar">
+  <button class="q-btn" onclick="runCmd('LOOK')">LOOK</button>
+  <button class="q-btn" onclick="runCmd('INVENTORY')">INVENTORY</button>
+  <button class="q-btn" onclick="runCmd('NORTH')">NORTH</button>
+  <button class="q-btn" onclick="runCmd('SOUTH')">SOUTH</button>
+  <button class="q-btn" onclick="runCmd('EAST')">EAST</button>
+  <button class="q-btn" onclick="runCmd('WEST')">WEST</button>
+  <button class="q-btn" onclick="runCmd('NAUGHTY')">NAUGHTY LEVEL</button>
+  <button class="q-btn" onclick="runCmd('HELP')">HELP</button>
+</div>
+
+<script>
+// ==========================================
+// GAME STATE & CONFIGURATION
+// ==========================================
+const state = {
+  location: 'taproom',
+  score: 0,
+  moves: 0,
+  naughtyLevel: 1, // 0: TAME, 1: SUGGESTIVE, 2: LEWD
+  gender: null, // 'male' or 'female' (triggered by restroom door, classic LGoP style!)
+  inventory: ['matches'],
+  flags: {
+    sawAbduction: false,
+    cellUnlocked: false,
+    guardDistracted: false,
+    raygunCharged: false,
+    empressDefeated: false,
+    gameOver: false
+  },
+  history: [],
+  historyIdx: -1
+};
+
+const NAUGHTY_NAMES = ['TAME', 'SUGGESTIVE', 'LEWD'];
+
+// ==========================================
+// WORLD DATA (ROOMS & ITEMS)
+// ==========================================
+const items = {
+  matches: {
+    name: 'book of matches',
+    aliases: ['matches', 'match', 'book'],
+    desc: () => "A slightly damp matchbook from 'Joe's Taproom — Upper Sandusky, Ohio, 1936.'",
+    portable: true
+  },
+  flashlight: {
+    name: 'heavy brass flashlight',
+    aliases: ['flashlight', 'torch', 'light'],
+    desc: () => "A weighty Eveready brass flashlight. Essential for dark Martian dungeons.",
+    portable: true
+  },
+  stool: {
+    name: 'wobbly barstool',
+    aliases: ['stool', 'barstool', 'chair'],
+    desc: () => "A three-legged wooden barstool stained with spilled sarsaparilla.",
+    portable: true
+  },
+  soap: {
+    name: 'bar of lavender soap',
+    aliases: ['soap', 'bar'],
+    desc: () => [
+      "A standard bar of floral-scented restroom soap.",
+      "A suspiciously slick bar of lavender soap. Try not to drop it.",
+      "An aggressively lubricated bar of 'Deimos Ultra-Slide' soap that practically leaps out of your hands like a greased watermelon."
+    ][state.naughtyLevel],
+    portable: true
+  },
+  magazine: {
+    name: 'pulp magazine',
+    aliases: ['magazine', 'mag', 'book', 'pulp'],
+    desc: () => [
+      "An issue of 'Astounding Space Tales' featuring a chrome rocket on the cover.",
+      "An issue of 'Spicy Interplanetary Stories' featuring a dramatic space-opera cover.",
+      "An issue of 'Over-The-Top Martian Melodramas' filled with cheesy 1930s romance clichés and melodramatic exclamation points."
+    ][state.naughtyLevel],
+    portable: true
+  },
+  keycard: {
+    name: 'platinum keycard',
+    aliases: ['keycard', 'card', 'key'],
+    desc: () => "A gleaming platinum punch-card etched with the royal crest of Deimos.",
+    portable: true
+  },
+  raygun: {
+    name: 'atomic disintegrator',
+    aliases: ['raygun', 'gun', 'disintegrator', 'weapon', 'blaster'],
+    desc: () => `A finned 1930s chrome raygun. Its glass vacuum tube is currently ${state.flags.raygunCharged ? 'glowing bright violet' : 'dark and uncharged'}.`,
+    portable: true
+  },
+  battery: {
+    name: 'radium cell',
+    aliases: ['battery', 'cell', 'radium'],
+    desc: () => "A humming cylinder of pure Martian radium. Probably violates several 1936 safety codes.",
+    portable: true
+  }
+};
+
+const rooms = {
+  taproom: {
+    name: "Joe's Taproom",
+    desc: () => {
+      return "You are a world-weary private eye nursing a warm sarsaparilla in Joe's Taproom, a sawdust-floored dive in Upper Sandusky, Ohio. Outside, a thunderous metallic hum shakes the neon signs. Through the grime-streaked window, a blinding pink tractor beam slices down from the night sky!\n\nExits lead NORTH into the alley, EAST to the restroom, and WEST behind the bar.";
+    },
+    exits: { north: 'alley', east: 'restroom', west: 'behind_bar' },
+    items: ['stool']
+  },
+  behind_bar: {
+    name: "Behind the Bar",
+    desc: () => "You are behind the mahogany counter. Joe the bartender has fled into the root cellar. Bottles of tonic sit next to a shelf of forgotten lost-and-found items. The taproom floor is EAST.",
+    exits: { east: 'taproom' },
+    items: ['flashlight']
+  },
+  restroom: {
+    name: "Taproom Restroom",
+    desc: () => {
+      let intro = state.gender 
+        ? `You are in the ${state.gender === 'male' ? "Men's" : "Ladies'"} Room. ` 
+        : "You push open the unmarked restroom door. ";
+      let flavor = [
+        "Cracked porcelain tiles and a dripping sink make up the decor. Exit is WEST.",
+        "The flickering bulb casts moody shadows over graffiti praising local jazz bands. Exit is WEST.",
+        "Someone has scrawled terribly rhyming limericks about clumsy Martian tourists on the stall wall. Exit is WEST."
+      ][state.naughtyLevel];
+      return intro + flavor;
+    },
+    onEnter: () => {
+      if (!state.gender) {
+        state.gender = Math.random() > 0.5 ? 'male' : 'female';
+        printSystem(`[As you step inside and glance in the cracked mirror, the universe notes your dashing ${state.gender === 'male' ? 'chiseled jawline' : 'glamorous 1930s silhouette'}.]`);
+      }
+    },
+    exits: { west: 'taproom' },
+    items: ['soap']
+  },
+  alley: {
+    name: "Dark Alleyway",
+    desc: () => "Trash cans rattle in a sudden vortex of ozone-scented wind! Hovering ten feet above the cobblestones is a sleek silver saucer with a lowered boarding ramp leading UP into a dazzling magenta glow. The taproom door is SOUTH.",
+    exits: { south: 'taproom', up: 'saucer_deck' },
+    items: []
+  },
+  saucer_deck: {
+    name: "Saucer Abduction Deck",
+    desc: () => {
+      if (!state.flags.sawAbduction) {
+        state.flags.sawAbduction = true;
+        addScore(10);
+        return "The moment you step onto the ramp, it snaps shut! Two towering space-marines clad in gleaming silver-and-velvet uniforms and brass helmets march out. 'Silence, Earthling!' one barks. 'You have been selected as a specimen for the Velvet Empresses of Deimos!' Before you can swing, a violet stun-ray hits you...\n\n...You wake up groggy inside a force-field brig aboard their flagship orbiting Mars! A heavy laser-gate blocks the exit NORTH.";
+      }
+      return `You are inside the Royal Brig of the Deimos Flagship. ${state.flags.cellUnlocked ? 'The laser-gate to the NORTH is deactivated and open!' : 'A humming red laser-gate blocks the exit NORTH. A small control slot sits beside the bars.'}`;
+    },
+    exits: { north: 'corridor' },
+    beforeExit: (dir) => {
+      if (dir === 'north' && !state.flags.cellUnlocked) {
+        print("You try to walk north, but the red laser-gate zaps your nose! You need a way to disable the force field.");
+        return false;
+      }
+      return true;
+    },
+    items: ['magazine']
+  },
+  corridor: {
+    name: "Obsidian Promenade",
+    desc: () => {
+      let guardText = state.flags.guardDistracted
+        ? "The pompous Centurion guard is flat on his back, furiously windmilling his arms on the wildly slippery floor."
+        : "A towering Centurion guard blocks the archway to the NORTH, flexing his muscles and polishing a ceremonial sonic baton.";
+      return `You stand in a sleek obsidian corridor lit by pulsing neon tubes. The brig is SOUTH, an armory alcove is WEST, and the Imperial Throne Room lies NORTH. ${guardText}`;
+    },
+    exits: { south: 'saucer_deck', west: 'armory', north: 'throne_room' },
+    beforeExit: (dir) => {
+      if (dir === 'north' && !state.flags.guardDistracted) {
+        let msg = [
+          "The Centurion steps in front of you. 'Halt, primitive! None enter the Throne Room without royal clearance.'",
+          "The Centurion blocks your path with a dramatic smirk. 'Whoa there, pal. VIPs only beyond this velvet rope.'",
+          "The Centurion strikes a ridiculous bodybuilder pose across the doorway. 'Back in your cage, Earthling, before I bore you to tears with my workout routine!'"
+        ][state.naughtyLevel];
+        print(msg);
+        return false;
+      }
+      return true;
+    },
+    items: []
+  },
+  armory: {
+    name: "Royal Armory",
+    desc: () => "Racks of bizarre Martian gadgetry line the walls—mostly oversized rayguns, velvet capes, and chrome blasters. A heavy workbench sits in the center. The corridor is EAST.",
+    exits: { east: 'corridor' },
+    items: ['raygun', 'battery']
+  },
+  throne_room: {
+    name: "Throne Room of the Velvet Empresses",
+    desc: () => {
+      let attire = [
+        "clad in regal velvet capes and silver space-armor",
+        "wearing dramatic velvet theatrical gowns and towering silver boots",
+        "decked out in flamboyant velvet disco-capes, oversized rhinestone crowns, and shiny silver go-go boots"
+      ][state.naughtyLevel];
+      return `You enter a colossal dome overlooking the crimson craters of Mars! Seated upon a giant velvet throne are the twin Velvet Empresses of Deimos, ${attire}.\n\n'At last, our new Earth specimen arrives!' declares Empress Zylia, reaching for the Planetary Hypno-Ray aimed squarely at Earth. 'Prepare to surrender your planet!'`;
+    },
+    exits: { south: 'corridor' },
+    items: []
+  }
+};
+
+// ==========================================
+// CORE PARSER & VERB HANDLERS
+// ==========================================
+function handleCommand(raw) {
+  if (state.flags.gameOver) {
+    if (raw.toLowerCase() === 'restart') {
+      location.reload();
+    } else {
+      printSystem("The adventure has ended. Type RESTART to play again.");
+    }
+    return;
+  }
+
+  const input = raw.trim().toLowerCase();
+  if (!input) return;
+
+  printEcho(`> ${raw}`);
+  state.history.push(raw);
+  state.historyIdx = state.history.length;
+
+  const stopWords = ['the', 'a', 'an', 'at', 'to', 'on', 'with', 'in', 'into', 'up', 'my'];
+  const tokens = input.split(/\s+/).filter(w => !stopWords.includes(w));
+  if (tokens.length === 0) return;
+
+  const verb = tokens[0];
+  const noun = tokens[1] || null;
+  const noun2 = tokens[2] || null;
+
+  const dirMap = {
+    n: 'north', north: 'north',
+    s: 'south', south: 'south',
+    e: 'east', east: 'east',
+    w: 'west', west: 'west',
+    u: 'up', up: 'up',
+    d: 'down', down: 'down'
+  };
+
+  if (dirMap[verb]) {
+    movePlayer(dirMap[verb]);
+    return;
+  }
+
+  switch (verb) {
+    case 'go':
+    case 'walk':
+    case 'move':
+      if (noun && dirMap[noun]) movePlayer(dirMap[noun]);
+      else print("Which direction do you want to go?");
+      break;
+
+    case 'look':
+    case 'l':
+      if (!noun) {
+        describeRoom();
+      } else {
+        examineTarget(noun);
+      }
+      break;
+
+    case 'examine':
+    case 'x':
+    case 'read':
+    case 'inspect':
+      examineTarget(noun);
+      break;
+
+    case 'inventory':
+    case 'i':
+      showInventory();
+      break;
+
+    case 'take':
+    case 'get':
+    case 'grab':
+      takeItem(noun);
+      break;
+
+    case 'drop':
+    case 'throw':
+    case 'toss':
+      dropItem(noun);
+      break;
+
+    case 'use':
+    case 'put':
+    case 'insert':
+    case 'load':
+      useItem(noun, noun2);
+      break;
+
+    case 'shoot':
+    case 'fire':
+    case 'blast':
+    case 'zap':
+    case 'attack':
+      shootAction(noun);
+      break;
+
+    case 'naughty':
+    case 'mode':
+    case 'lewd':
+    case 'tame':
+    case 'suggestive':
+      cycleNaughty(verb);
+      break;
+
+    case 'flirt':
+    case 'wink':
+    case 'pose':
+      flirtAction(noun);
+      break;
+
+    case 'xyzzy':
+    case 'plugh':
+      print("A hollow voice from a parallel Infocom universe whispers, 'Wrong galaxy, space cadet!'");
+      break;
+
+    case 'help':
+    case 'hint':
+      showHelp();
+      break;
+
+    case 'restart':
+      location.reload();
+      break;
+
+    default:
+      print(`I don't know the word "${verb}". Try verbs like LOOK, TAKE, DROP, USE, EXAMINE, SHOOT, POSE, or NAUGHTY.`);
+  }
+
+  updateStatusBar();
+}
+
+function movePlayer(dir) {
+  const room = rooms[state.location];
+  if (!room.exits[dir]) {
+    print("You can't go that way.");
+    return;
+  }
+  if (room.beforeExit && !room.beforeExit(dir)) {
+    state.moves++;
+    return;
+  }
+  state.location = room.exits[dir];
+  state.moves++;
+  describeRoom();
+  if (rooms[state.location].onEnter) {
+    rooms[state.location].onEnter();
+  }
+}
+
+function describeRoom() {
+  const room = rooms[state.location];
+  printRoomTitle(room.name);
+  print(room.desc());
+
+  if (room.items.length > 0) {
+    const names = room.items.map(id => items[id].name).join(', ');
+    print(`\nYou can see here: ${names}.`);
+  }
+}
+
+function findItemKey(word) {
+  if (!word) return null;
+  for (const [key, obj] of Object.entries(items)) {
+    if (key === word || obj.aliases.includes(word)) return key;
+  }
+  return null;
+}
+
+function examineTarget(word) {
+  if (!word) {
+    print("Examine what?");
+    return;
+  }
+  const key = findItemKey(word);
+  const room = rooms[state.location];
+
+  if (state.location === 'saucer_deck' && ['gate', 'laser', 'slot', 'bars', 'guard'].includes(word)) {
+    print("The red laser-gate hums with lethal energy. Next to it is a narrow slot sized for a keycard.");
+    return;
+  }
+  if (state.location === 'corridor' && ['guard', 'centurion', 'baton'].includes(word)) {
+    print(state.flags.guardDistracted 
+      ? "The Centurion is helplessly flailing on the soap-slicked obsidian floor."
+      : "He's seven feet of muscle, cape, and arrogance—standing on a mirror-smooth obsidian floor.");
+    return;
+  }
+  if (state.location === 'throne_room' && ['empress', 'empresses', 'zylia', 'ray', 'throne'].includes(word)) {
+    print("The Velvet Empresses look theatrical and dangerous, preparing to fire their Planetary Hypno-Ray at Earth!");
+    return;
+  }
+
+  if (key && (state.inventory.includes(key) || room.items.includes(key))) {
+    print(items[key].desc());
+    if (key === 'magazine' && !state.inventory.includes('keycard') && !room.items.includes('keycard')) {
+      print("As you flip through the glossy pages, a gleaming platinum keycard slides out onto the floor!");
+      room.items.push('keycard');
+      addScore(10);
+    }
+  } else {
+    print("You don't see any such thing here.");
+  }
+}
+
+function takeItem(word) {
+  if (!word) {
+    print("Take what?");
+    return;
+  }
+  const key = findItemKey(word);
+  const room = rooms[state.location];
+
+  if (!key || !room.items.includes(key)) {
+    if (key && state.inventory.includes(key)) {
+      print("You're already carrying that.");
+    } else {
+      print("You don't see that here.");
+    }
+    return;
+  }
+
+  room.items = room.items.filter(i => i !== key);
+  state.inventory.push(key);
+  state.moves++;
+  print(`Taken: ${items[key].name}.`);
+  if (['raygun', 'battery', 'keycard'].includes(key)) addScore(5);
+}
+
+function dropItem(word) {
+  if (!word) {
+    print("Drop what?");
+    return;
+  }
+  const key = findItemKey(word);
+  if (!key || !state.inventory.includes(key)) {
+    print("You aren't carrying that.");
+    return;
+  }
+
+  state.inventory = state.inventory.filter(i => i !== key);
+  rooms[state.location].items.push(key);
+  state.moves++;
+
+  if (key === 'soap' && state.location === 'corridor' && !state.flags.guardDistracted) {
+    state.flags.guardDistracted = true;
+    addScore(20);
+    let slapstick = [
+      "You toss the bar of lavender soap onto the glossy obsidian floor! The Centurion takes one menacing step forward, hits the soap at Mach 1, and windmilling his arms, crashes flat on his back! The path NORTH is clear!",
+      "You slide the slick lavender soap across the floor! The Centurion steps right onto it, splits his legs in an accidental acrobatic leap, and lands in a tangled heap! You can pass NORTH!",
+      "You drop the ultra-slick 'Deimos Ultra-Slide' soap! The Centurion struts forward, hits the soap, and performs a triple-axel banana-peel flip straight into a decorative potted cactus! The way NORTH is wide open!"
+    ][state.naughtyLevel];
+    print(slapstick);
+    return;
+  }
+
+  print(`Dropped: ${items[key].name}.`);
+}
+
+function useItem(word1, word2) {
+  if (!word1) {
+    print("Use what?");
+    return;
+  }
+  const key1 = findItemKey(word1);
+  if (!key1 || !state.inventory.includes(key1)) {
+    print("You don't have that.");
+    return;
+  }
+
+  if (key1 === 'keycard' && state.location === 'saucer_deck') {
+    if (!state.flags.cellUnlocked) {
+      state.flags.cellUnlocked = true;
+      state.moves++;
+      addScore(20);
+      print("You swipe the platinum keycard through the control slot. *BZZT-DING!* The lethal red laser-gate flickers out! You can now go NORTH.");
+    } else {
+      print("The laser-gate is already deactivated.");
+    }
+    return;
+  }
+
+  if ((key1 === 'battery' && (word2 === 'raygun' || word2 === 'gun' || state.inventory.includes('raygun'))) ||
+      (key1 === 'raygun' && (word2 === 'battery' || word2 === 'cell' || state.inventory.includes('battery')))) {
+    if (state.inventory.includes('battery') && state.inventory.includes('raygun')) {
+      state.inventory = state.inventory.filter(i => i !== 'battery');
+      state.flags.raygunCharged = true;
+      state.moves++;
+      addScore(20);
+      print("You unscrew the grip of the atomic disintegrator and slide the humming radium cell inside. *WHIRRRRR!* The vacuum tube blazes with vibrant violet energy!");
+      return;
+    }
+  }
+
+  if (key1 === 'raygun') {
+    shootAction(word2 || 'empress');
+    return;
+  }
+
+  if (key1 === 'soap' && state.location === 'corridor') {
+    dropItem('soap');
+    return;
+  }
+
+  print("Nothing obvious happens when you try to use that here.");
+}
+
+function shootAction(target) {
+  if (!state.inventory.includes('raygun')) {
+    print("You don't have anything to shoot with—unless you count finger-guns.");
+    return;
+  }
+  if (!state.flags.raygunCharged) {
+    print("You pull the trigger, producing a pathetic *click*. The raygun needs a power source!");
+    return;
+  }
+
+  state.moves++;
+  if (state.location === 'throne_room') {
+    addScore(30);
+    state.flags.gameOver = true;
+    let victoryText = [
+      "You aim the glowing atomic disintegrator at the Planetary Hypno-Ray and pull the trigger! A beam of violet energy melts the machine into harmless slag! 'Foiled by a plucky Earthling!' gasps Empress Zylia as her guards surrender. You commandeer the flagship and pilot it triumphantly back to Upper Sandusky in time for dinner!\n\n*** YOU HAVE WON! (FINAL SCORE: " + state.score + " / 100) ***",
+      "You fire a dazzling violet beam straight into the Planetary Hypno-Ray! It explodes in a shower of pink sparks and velvet confetti! Empress Zylia swoons onto her throne. 'Such raw cosmic moxie!' she sighs, handing you the keys to the royal saucer. Earth is saved!\n\n*** YOU HAVE WON! (FINAL SCORE: " + state.score + " / 100) ***",
+      "You blast the Planetary Hypno-Ray with full violet power! The feedback loop turns the machine into a giant disco ball and covers the entire throne room in neon glitter! Too busy dancing to conquer Earth, the Velvet Empresses hand you the keys to their flagship so you can fly home in style!\n\n*** YOU HAVE WON! (FINAL SCORE: " + state.score + " / 100) ***"
+    ][state.naughtyLevel];
+    print(victoryText);
+  } else {
+    print("You fire a test shot into the ceiling, leaving a smoking crater. Better save the charge for a real threat!");
+  }
+}
+
+function flirtAction(target) {
+  state.moves++;
+  let msg = [
+    "You flash a wholesome 1930s Midwestern smile. Very polite!",
+    "You strike a dashing pulp-hero pose and wink. Sparks practically fly!",
+    "You strike an outrageously dramatic matinee-idol pose, complete with an imaginary wind machine!"
+  ][state.naughtyLevel];
+  print(msg);
+}
+
+function cycleNaughty(verb) {
+  if (verb === 'tame') state.naughtyLevel = 0;
+  else if (verb === 'suggestive') state.naughtyLevel = 1;
+  else if (verb === 'lewd') state.naughtyLevel = 2;
+  else state.naughtyLevel = (state.naughtyLevel + 1) % 3;
+
+  printSystem(`Humor level set to: ${NAUGHTY_NAMES[state.naughtyLevel]}. (Descriptions and slapstick outcomes will adjust accordingly!)`);
+  updateStatusBar();
+}
+
+function showInventory() {
+  if (state.inventory.length === 0) {
+    print("You are empty-handed.");
+  } else {
+    const list = state.inventory.map(id => `  - ${items[id].name}`).join('\n');
+    print(`You are carrying:\n${list}`);
+  }
+}
+
+function showHelp() {
+  printSystem(
+`COMMANDS:
+  NORTH, SOUTH, EAST, WEST, UP (or N, S, E, W, U) - Move around
+  LOOK (L) - Describe your surroundings
+  EXAMINE [object] (X) - Inspect an item or feature closely
+  TAKE [object] / DROP [object] - Manage items
+  USE [object] - Use or combine an item
+  SHOOT [target] - Fire an equipped weapon
+  INVENTORY (I) - Check your pockets
+  NAUGHTY - Cycle humor rating (TAME / SUGGESTIVE / LEWD)
+  RESTART - Start over`
+  );
+}
+
+function addScore(pts) {
+  state.score = Math.min(100, state.score + pts);
+  printSystem(`[Your score just went up by ${pts} points!]`);
+}
+
+// ==========================================
+// UI HELPERS
+// ==========================================
+const terminal = document.getElementById('terminal');
+const cmdInput = document.getElementById('cmd-input');
+
+function print(text) {
+  const div = document.createElement('div');
+  div.className = 'output-block';
+  div.textContent = text;
+  terminal.appendChild(div);
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function printRoomTitle(title) {
+  const div = document.createElement('div');
+  div.className = 'output-block room-title';
+  div.textContent = title;
+  terminal.appendChild(div);
+}
+
+function printEcho(text) {
+  const div = document.createElement('div');
+  div.className = 'output-block cmd-echo';
+  div.textContent = text;
+  terminal.appendChild(div);
+}
+
+function printSystem(text) {
+  const div = document.createElement('div');
+  div.className = 'output-block system-msg';
+  div.textContent = text;
+  terminal.appendChild(div);
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function updateStatusBar() {
+  document.getElementById('sb-location').textContent = rooms[state.location].name;
+  document.getElementById('sb-stats').textContent = `Score: ${state.score}/100 | Moves: ${state.moves} | Mode: ${NAUGHTY_NAMES[state.naughtyLevel]}`;
+}
+
+function runCmd(cmd) {
+  cmdInput.value = '';
+  handleCommand(cmd);
+  cmdInput.focus();
+}
+
+cmdInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const val = cmdInput.value;
+    cmdInput.value = '';
+    handleCommand(val);
+  } else if (e.key === 'ArrowUp') {
+    if (state.historyIdx > 0) {
+      state.historyIdx--;
+      cmdInput.value = state.history[state.historyIdx];
+    }
+    e.preventDefault();
+  } else if (e.key === 'ArrowDown') {
+    if (state.historyIdx < state.history.length - 1) {
+      state.historyIdx++;
+      cmdInput.value = state.history[state.historyIdx];
+    } else {
+      state.historyIdx = state.history.length;
+      cmdInput.value = '';
+    }
+    e.preventDefault();
+  }
+});
+
+document.body.addEventListener('click', (e) => {
+  if (e.target.tagName !== 'BUTTON') cmdInput.focus();
+});
+
+// ==========================================
+// BOOT SEQUENCE
+// ==========================================
+printSystem("VELVET EMPRESSES OF DEIMOS\nA 1936 Pulp Sci-Fi Interactive Fiction Tribute\nRelease 1 / Serial number 361031\nType HELP for commands or NAUGHTY to toggle humor intensity.\n------------------------------------------------------------");
+describeRoom();
+updateStatusBar();
+</script>
+</body>
+</html>
