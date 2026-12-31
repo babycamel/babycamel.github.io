@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ivory &amp; Blue — Procedural Classical &amp; Jazz Piano</title>
+  <style>
+    :root {
+      --bg: #111317;
+      --panel: #1a1d24;
+      --border: #2a2f3a;
+      --text: #e6e8ec;
+      --muted: #8b93a5;
+      --accent: #d4a359;
+      --accent-hover: #e5b76e;
+      --key-white: #f7f5f0;
+      --key-white-active: #e6b86a;
+      --key-black: #181a1f;
+      --key-black-active: #c48e3d;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .player-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 720px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+      margin-bottom: 22px;
+    }
+
+    header h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+    }
+
+    header span {
+      font-size: 0.85rem;
+      color: var(--accent);
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    label {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+    }
+
+    select, input[type="range"] {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    select:focus {
+      border-color: var(--accent);
+    }
+
+    input[type="range"] {
+      padding: 0;
+      height: 38px;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+
+    .transport {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 24px;
+    }
+
+    button {
+      background: var(--accent);
+      color: #111;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 24px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button:hover {
+      background: var(--accent-hover);
+    }
+
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.secondary:hover {
+      border-color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .status-bar {
+      margin-left: auto;
+      text-align: right;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .status-bar strong {
+      display: block;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* Piano Keyboard Visualization */
+    .piano-wrapper {
+      background: #0c0d10;
+      padding: 14px 12px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .piano {
+      position: relative;
+      display: flex;
+      height: 120px;
+      min-width: 620px;
+      user-select: none;
+    }
+
+    .key-white {
+      flex: 1;
+      background: var(--key-white);
+      border: 1px solid #bbb;
+      border-radius: 0 0 5px 5px;
+      margin: 0 1px;
+      transition: background 0.06s ease, transform 0.06s ease;
+      position: relative;
+      z-index: 1;
+    }
+
+    .key-white.active {
+      background: var(--key-white-active);
+      transform: translateY(2px);
+    }
+
+    .key-black {
+      position: absolute;
+      width: 2.3%;
+      height: 62%;
+      background: var(--key-black);
+      border: 1px solid #000;
+      border-radius: 0 0 4px 4px;
+      z-index: 2;
+      transition: background 0.06s ease, transform 0.06s ease;
+    }
+
+    .key-black.active {
+      background: var(--key-black-active);
+      transform: translateY(2px);
+    }
+
+    @media (max-width: 600px) {
+      .controls-grid { grid-template-columns: 1fr; }
+      .transport { flex-wrap: wrap; }
+      .status-bar { margin-left: 0; text-align: left; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="player-card">
+  <header>
+    <h1>Ivory &amp; Blue Piano</h1>
+    <span>Self-Contained Web Audio Synthesizer</span>
+  </header>
+
+  <div class="controls-grid">
+    <div class="control-group">
+      <label for="styleSelect">Musical Style &amp; Piece</label>
+      <select id="styleSelect">
+        <optgroup label="Classical">
+          <option value="classical_nocturne">Classical — Nocturne in A Minor</option>
+          <option value="classical_prelude">Classical — Baroque Prelude in C Major</option>
+          <option value="classical_gymnopedie">Classical — Gymnopédie Waltz</option>
+        </optgroup>
+        <optgroup label="Jazz">
+          <option value="jazz_ballad">Jazz — Late Night ii–V–I Ballad</option>
+          <option value="jazz_bossa">Jazz — Gentle Bossa Nova</option>
+          <option value="jazz_blues">Jazz — Slow Minor Blues</option>
+        </optgroup>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="tempoSlider">Tempo: <span id="tempoValue">76</span> BPM</label>
+      <input type="range" id="tempoSlider" min="48" max="140" value="76" />
+    </div>
+  </div>
+
+  <div class="transport">
+    <button id="playBtn">Play</button>
+    <button id="stopBtn" class="secondary">Stop</button>
+    <button id="randomBtn" class="secondary">Surprise Me</button>
+    <div class="status-bar">
+      <strong id="nowPlaying">Ready</strong>
+      <span id="chordDisplay">Select a style and press Play</span>
+    </div>
+  </div>
+
+  <div class="piano-wrapper">
+    <div class="piano" id="pianoKeyboard"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // --- Audio Engine (Warm Acoustic-Style Piano Synth) ---
+  let audioCtx = null;
+  let masterGain = null;
+  let reverbNode = null;
+
+  function initAudio() {
+    if (audioCtx) return;
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContext();
+
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.55;
+
+    // Simple algorithmic impulse response for room ambience
+    const sampleRate = audioCtx.sampleRate;
+    const length = sampleRate * 1.8;
+    const impulse = audioCtx.createBuffer(2, length, sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.4);
+      }
+    }
+    reverbNode = audioCtx.createConvolver();
+    reverbNode.buffer = impulse;
+
+    const dryGain = audioCtx.createGain();
+    dryGain.gain.value = 0.78;
+    const wetGain = audioCtx.createGain();
+    wetGain.gain.value = 0.25;
+
+    masterGain.connect(dryGain);
+    masterGain.connect(reverbNode);
+    reverbNode.connect(wetGain);
+
+    dryGain.connect(audioCtx.destination);
+    wetGain.connect(audioCtx.destination);
+  }
+
+  function midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  function playPianoNote(midi, durationSec, velocity = 0.6) {
+    if (!audioCtx) initAudio();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    const now = audioCtx.currentTime;
+    const freq = midiToFreq(midi);
+
+    // Three-oscillator harmonic stack for warm piano timbre
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const osc3 = audioCtx.createOscillator();
+
+    osc1.type = 'triangle';
+    osc2.type = 'sine';
+    osc3.type = 'sine';
+
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.frequency.setValueAtTime(freq * 2, now);
+    osc3.frequency.setValueAtTime(freq * 3, now);
+
+    // Subtle detune for chorus warmth
+    osc2.detune.setValueAtTime(3, now);
+
+    const g1 = audioCtx.createGain();
+    const g2 = audioCtx.createGain();
+    const g3 = audioCtx.createGain();
+
+    g1.gain.value = 0.65;
+    g2.gain.value = 0.25 * (1 - Math.min(0.6, (midi - 36) / 60));
+    g3.gain.value = 0.08 * (1 - Math.min(0.8, (midi - 36) / 50));
+
+    // Low-pass filter that darkens as the note decays (simulates string damping)
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const brightness = 900 + velocity * 2600;
+    filter.frequency.setValueAtTime(brightness, now);
+    filter.frequency.exponentialRampToValueAtTime(280, now + durationSec + 0.6);
+
+    const env = audioCtx.createGain();
+    const peak = Math.max(0.05, Math.min(0.85, velocity * 0.42));
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(peak, now + 0.012);
+    env.gain.exponentialRampToValueAtTime(peak * 0.45, now + 0.25);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + 0.85);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    osc3.connect(g3);
+    g1.connect(filter);
+    g2.connect(filter);
+    g3.connect(filter);
+    filter.connect(env);
+    env.connect(masterGain);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc3.start(now);
+
+    const stopTime = now + durationSec + 0.9;
+    osc1.stop(stopTime);
+    osc2.stop(stopTime);
+    osc3.stop(stopTime);
+
+    highlightKey(midi, Math.min(durationSec * 1000, 900));
+  }
+
+  // --- Visual Piano Keyboard (C2 = 36 to C6 = 84) ---
+  const pianoEl = document.getElementById('pianoKeyboard');
+  const keyElements = new Map();
+  const START_MIDI = 36;
+  const END_MIDI = 84;
+
+  function buildKeyboard() {
+    const isBlack = [false, true, false, true, false, false, true, false, true, false, true, false];
+    let whiteCount = 0;
+
+    for (let m = START_MIDI; m <= END_MIDI; m++) {
+      if (!isBlack[m % 12]) {
+        const key = document.createElement('div');
+        key.className = 'key-white';
+        key.dataset.midi = m;
+        key.addEventListener('mousedown', () => playPianoNote(m, 0.8, 0.7));
+        pianoEl.appendChild(key);
+        keyElements.set(m, key);
+        whiteCount++;
+      }
+    }
+
+    let whiteIndex = 0;
+    for (let m = START_MIDI; m <= END_MIDI; m++) {
+      if (!isBlack[m % 12]) {
+        whiteIndex++;
+      } else {
+        const key = document.createElement('div');
+        key.className = 'key-black';
+        key.dataset.midi = m;
+        const leftPct = ((whiteIndex - 0.35) / whiteCount) * 100;
+        key.style.left = `${leftPct}%`;
+        key.addEventListener('mousedown', () => playPianoNote(m, 0.8, 0.7));
+        pianoEl.appendChild(key);
+        keyElements.set(m, key);
+      }
+    }
+  }
+
+  function highlightKey(midi, durationMs) {
+    const el = keyElements.get(midi);
+    if (!el) return;
+    el.classList.add('active');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove('active'), durationMs);
+  }
+
+  buildKeyboard();
+
+  // --- Composition Library & Procedural Generator ---
+  const STYLES = {
+    classical_nocturne: {
+      name: "Nocturne in A Minor",
+      defaultTempo: 72,
+      stepsPerBeat: 2, // Eighth notes
+      swing: 0,
+      progression: [
+        { name: "Am", bass: 45, arp: [52, 57, 60, 57, 52], scale: [69, 71, 72, 74, 76, 77, 80, 81] },
+        { name: "Dm", bass: 38, arp: [50, 53, 57, 53, 50], scale: [69, 72, 74, 76, 77, 81] },
+        { name: "E7", bass: 40, arp: [47, 52, 56, 52, 47], scale: [68, 71, 74, 76, 77, 80] },
+        { name: "Am", bass: 45, arp: [52, 57, 60, 57, 52], scale: [69, 72, 76, 79, 81] }
+      ],
+      playStep(step, barChord, beatDur) {
+        const idx = step % 6;
+        if (idx === 0) {
+          playPianoNote(barChord.bass, beatDur * 2.5, 0.52);
+        } else {
+          playPianoNote(barChord.arp[idx - 1], beatDur * 0.9, 0.36);
+        }
+
+        if (idx === 0 || (idx === 3 && Math.random() < 0.75) || (idx === 5 && Math.random() < 0.35)) {
+          const note = barChord.scale[Math.floor(Math.random() * barChord.scale.length)];
+          const len = idx === 0 ? beatDur * 1.6 : beatDur * 1.1;
+          playPianoNote(note, len, 0.62 + Math.random() * 0.15);
+        }
+      },
+      stepsPerBar: 6
+    },
+
+    classical_prelude: {
+      name: "Baroque Prelude in C Major",
+      defaultTempo: 88,
+      stepsPerBeat: 4, // 16th notes
+      swing: 0,
+      progression: [
+        { name: "C",    notes: [48, 52, 55, 60, 64, 55, 60, 64] },
+        { name: "Dm7",  notes: [48, 50, 57, 62, 65, 57, 62, 65] },
+        { name: "G7",   notes: [47, 50, 55, 62, 65, 55, 62, 65] },
+        { name: "C",    notes: [48, 52, 55, 60, 64, 55, 60, 64] },
+        { name: "Am",   notes: [48, 52, 57, 64, 69, 57, 64, 69] },
+        { name: "D7",   notes: [42, 50, 54, 57, 60, 54, 57, 60] },
+        { name: "G",    notes: [43, 50, 55, 59, 62, 55, 59, 62] },
+        { name: "G7",   notes: [43, 47, 53, 59, 62, 53, 59, 62] }
+      ],
+      playStep(step, barChord, beatDur) {
+        const idx = step % 8;
+        const note = barChord.notes[idx];
+        const vel = idx === 0 ? 0.62 : (idx === 3 ? 0.52 : 0.42);
+        const hold = idx < 2 ? beatDur * 1.4 : beatDur * 0.45;
+        playPianoNote(note, hold, vel);
+      },
+      stepsPerBar: 16
+    },
+
+    classical_gymnopedie: {
+      name: "Gymnopédie Waltz",
+      defaultTempo: 68,
+      stepsPerBeat: 1, // Quarter notes in 3/4 time
+      swing: 0,
+      progression: [
+        { name: "Gmaj7", bass: 43, chord: [54, 59, 62], melody: [78, 81, 79, 78, 74, 73, 74, 76] },
+        { name: "Dmaj7", bass: 38, chord: [54, 57, 61], melody: [73, 74, 76, 78, 74, 69] }
+      ],
+      playStep(step, barChord, beatDur) {
+        const beatInBar = step % 3;
+        if (beatInBar === 0) {
+          playPianoNote(barChord.bass, beatDur * 2.6, 0.48);
+        } else if (beatInBar === 1) {
+          barChord.chord.forEach(n => playPianoNote(n, beatDur * 1.8, 0.36));
+        }
+
+        if ((beatInBar === 1 || beatInBar === 2) && Math.random() < 0.65) {
+          const note = barChord.melody[Math.floor(Math.random() * barChord.melody.length)];
+          playPianoNote(note, beatDur * 1.5, 0.58);
+        }
+      },
+      stepsPerBar: 6
+    },
+
+    jazz_ballad: {
+      name: "Late Night ii–V–I Ballad",
+      defaultTempo: 66,
+      stepsPerBeat: 2, // Swing eighths
+      swing: 0.28,
+      progression: [
+        { name: "Dm9",   bass: 38, voicing: [53, 57, 60, 64], scale: [69, 72, 74, 76, 77, 79, 81] },
+        { name: "G13",   bass: 43, voicing: [53, 57, 59, 64], scale: [67, 71, 74, 76, 77, 79, 81] },
+        { name: "Cmaj9", bass: 36, voicing: [52, 55, 59, 62], scale: [67, 71, 72, 74, 76, 79, 83] },
+        { name: "A7alt", bass: 45, voicing: [55, 58, 61, 65], scale: [69, 70, 72, 73, 76, 77, 79] }
+      ],
+      playStep(step, barChord, beatDur) {
+        const idx = step % 8;
+        if (idx === 0) {
+          playPianoNote(barChord.bass, beatDur * 3.2, 0.55);
+          barChord.voicing.forEach(n => playPianoNote(n, beatDur * 2.4, 0.38));
+        } else if (idx === 5 && Math.random() < 0.55) {
+          barChord.voicing.forEach(n => playPianoNote(n, beatDur * 1.1, 0.32));
+        }
+
+        if (Math.random() < (idx % 2 === 0 ? 0.55 : 0.45)) {
+          const note = barChord.scale[Math.floor(Math.random() * barChord.scale.length)];
+          playPianoNote(note, beatDur * (0.6 + Math.random() * 1.2), 0.52 + Math.random() * 0.2);
+        }
+      },
+      stepsPerBar: 8
+    },
+
+    jazz_bossa: {
+      name: "Gentle Bossa Nova",
+      defaultTempo: 112,
+      stepsPerBeat: 2, // Straight eighths
+      swing: 0,
+      progression: [
+        { name: "Fmaj7", bass: 41, fifth: 48, voicing: [52, 55, 57, 60], scale: [69, 72, 74, 76, 77, 79, 81] },
+        { name: "G13",   bass: 43, fifth: 50, voicing: [53, 57, 59, 64], scale: [67, 71, 74, 76, 79, 81] },
+        { name: "Gm7",   bass: 43, fifth: 50, voicing: [53, 58, 62, 65], scale: [67, 70, 72, 74, 77, 79] },
+        { name: "C7b9",  bass: 36, fifth: 43, voicing: [52, 55, 58, 61], scale: [67, 70, 72, 73, 76, 79] }
+      ],
+      playStep(step, barChord, beatDur) {
+        const idx = step % 8;
+        if (idx === 0) playPianoNote(barChord.bass, beatDur * 1.4, 0.55);
+        if (idx === 3) playPianoNote(barChord.fifth, beatDur * 0.6, 0.45);
+        if (idx === 4) playPianoNote(barChord.fifth, beatDur * 1.4, 0.50);
+        if (idx === 7) playPianoNote(barChord.bass, beatDur * 0.5, 0.44);
+
+        if (idx === 0 || idx === 3 || idx === 6) {
+          barChord.voicing.forEach(n => playPianoNote(n, beatDur * 0.7, 0.36));
+        }
+
+        if ((idx === 1 || idx === 2 || idx === 4 || idx === 6) && Math.random() < 0.6) {
+          const note = barChord.scale[Math.floor(Math.random() * barChord.scale.length)];
+          playPianoNote(note, beatDur * 0.85, 0.56);
+        }
+      },
+      stepsPerBar: 8
+    },
+
+    jazz_blues: {
+      name: "Slow Minor Blues",
+      defaultTempo: 74,
+      stepsPerBeat: 2,
+      swing: 0.32,
+      progression: [
+        { name: "Cm7",  bass: 36, voicing: [51, 55, 58, 62], scale: [60, 63, 65, 66, 67, 70, 72, 75] },
+        { name: "Fm7",  bass: 41, voicing: [53, 56, 60, 63], scale: [60, 63, 65, 66, 67, 70, 72, 75] },
+        { name: "Cm7",  bass: 36, voicing: [51, 55, 58, 62], scale: [60, 63, 65, 66, 67, 70, 72, 75] },
+        { name: "Ab7",  bass: 44, voicing: [54, 56, 60, 63], scale: [63, 66, 68, 70, 72, 75] },
+        { name: "G7#9", bass: 43, voicing: [53, 59, 62, 66], scale: [62, 65, 67, 70, 71, 74, 77] },
+        { name: "Cm7",  bass: 36, voicing: [51, 55, 58, 62], scale: [60, 63, 65, 66, 67, 70, 72, 75] }
+      ],
+      playStep(step, barChord, beatDur) {
+        const idx = step % 8;
+        if (idx === 0) {
+          playPianoNote(barChord.bass, beatDur * 2.5, 0.58);
+          barChord.voicing.forEach(n => playPianoNote(n, beatDur * 1.6, 0.38));
+        } else if (idx === 4) {
+          playPianoNote(barChord.bass + 7, beatDur * 1.5, 0.48);
+        }
+
+        if (Math.random() < 0.52) {
+          const note = barChord.scale[Math.floor(Math.random() * barChord.scale.length)];
+          playPianoNote(note, beatDur * 0.75, 0.58 + Math.random() * 0.18);
+        }
+      },
+      stepsPerBar: 8
+    }
+  };
+
+  // --- Sequencer State & Controls ---
+  let isPlaying = false;
+  let timerId = null;
+  let currentStep = 0;
+  let currentBar = 0;
+
+  const styleSelect = document.getElementById('styleSelect');
+  const tempoSlider = document.getElementById('tempoSlider');
+  const tempoValue = document.getElementById('tempoValue');
+  const playBtn = document.getElementById('playBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const randomBtn = document.getElementById('randomBtn');
+  const nowPlayingEl = document.getElementById('nowPlaying');
+  const chordDisplayEl = document.getElementById('chordDisplay');
+
+  function getSelectedStyle() {
+    return STYLES[styleSelect.value];
+  }
+
+  function scheduleNextStep() {
+    if (!isPlaying) return;
+
+    const style = getSelectedStyle();
+    const bpm = Number(tempoSlider.value);
+    const beatDur = 60 / bpm;
+    const baseStepDur = beatDur / style.stepsPerBeat;
+
+    let stepDur = baseStepDur;
+    if (style.swing > 0 && style.stepsPerBeat === 2) {
+      stepDur = (currentStep % 2 === 0)
+        ? baseStepDur * (1 + style.swing)
+        : baseStepDur * (1 - style.swing);
+    }
+
+    const chord = style.progression[currentBar % style.progression.length];
+    if (currentStep === 0) {
+      chordDisplayEl.textContent = `Chord: ${chord.name}`;
+    }
+
+    style.playStep(currentStep, chord, beatDur);
+
+    currentStep++;
+    if (currentStep >= style.stepsPerBar) {
+      currentStep = 0;
+      currentBar++;
+    }
+
+    timerId = setTimeout(scheduleNextStep, stepDur * 1000);
+  }
+
+  function startPlayback() {
+    initAudio();
+    if (isPlaying) return;
+    isPlaying = true;
+    playBtn.textContent = 'Pause';
+    nowPlayingEl.textContent = getSelectedStyle().name;
+    scheduleNextStep();
+  }
+
+  function pausePlayback() {
+    isPlaying = false;
+    clearTimeout(timerId);
+    playBtn.textContent = 'Play';
+  }
+
+  function stopPlayback() {
+    pausePlayback();
+    currentStep = 0;
+    currentBar = 0;
+    nowPlayingEl.textContent = 'Stopped';
+    chordDisplayEl.textContent = 'Press Play to begin';
+  }
+
+  playBtn.addEventListener('click', () => {
+    if (isPlaying) pausePlayback();
+    else startPlayback();
+  });
+
+  stopBtn.addEventListener('click', stopPlayback);
+
+  styleSelect.addEventListener('change', () => {
+    const style = getSelectedStyle();
+    tempoSlider.value = style.defaultTempo;
+    tempoValue.textContent = style.defaultTempo;
+    currentStep = 0;
+    currentBar = 0;
+    if (isPlaying) {
+      nowPlayingEl.textContent = style.name;
+    }
+  });
+
+  tempoSlider.addEventListener('input', () => {
+    tempoValue.textContent = tempoSlider.value;
+  });
+
+  randomBtn.addEventListener('click', () => {
+    const options = styleSelect.options;
+    const randomIdx = Math.floor(Math.random() * options.length);
+    styleSelect.selectedIndex = randomIdx;
+    styleSelect.dispatchEvent(new Event('change'));
+    if (!isPlaying) startPlayback();
+  });
+})();
+</script>
+</body>
+</html>
